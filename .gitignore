@@ -1,0 +1,15 @@
+# Local agent/workspace notes
+AGENTS.md
+Agents.md
+AGENTS
+DECISIONS.md
+
+# Codex/local automation state
+.codex/
+.agents/
+
+# OS/editor noise
+.DS_Store
+*.swp
+*.swo
+

@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bankbackend
+  namespace: postgres-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bankbackend
+  template:
+    metadata:
+      labels:
+        app: bankbackend
+    spec:
+      containers:
+        - name: bankbackend
+          image: docker.io/ademhalit/bankbackend-csharp-dotnet-kubernetes:bankapp-schema-no-secret
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: bank-postgres-crunchy-pguser-bankapp
+                  key: pgbouncer-host
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: bank-postgres-crunchy-pguser-bankapp
+                  key: pgbouncer-port
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: bank-postgres-crunchy-pguser-bankapp
+                  key: dbname
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: bank-postgres-crunchy-pguser-bankapp
+                  key: user
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bank-postgres-crunchy-pguser-bankapp
+                  key: password
+            - name: ConnectionStrings__BankConnection
+              value: Host=$(DB_HOST);Port=$(DB_PORT);Database=$(DB_NAME);Username=$(DB_USER);Password=$(DB_PASSWORD);SSL Mode=Require;Trust Server Certificate=true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bankbackend
+  namespace: postgres-operator
+spec:
+  type: NodePort
+  selector:
+    app: bankbackend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
