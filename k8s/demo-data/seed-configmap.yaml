@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bank-demo-seed-sql
+  namespace: bank-app
+data:
+  demo-seed.sql: |
+    INSERT INTO bankapp.musteriler (ad, soyad, tc_kimlik_no, sifre, rol)
+    VALUES
+        ('Admin', 'Kullanici', '99999999999', '0ffe1abd1a08215353c233d6e009613e95eec4253832a761af28ff37ac5a150c', 'ADMIN'),
+        ('Ahmet', 'Yilmaz', '11111111111', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'MUSTERI'),
+        ('Ayse', 'Demir', '22222222222', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'MUSTERI'),
+        ('Admin2', 'Kullanici', '88888888888', 'edee29f882543b956620b26d0ee0e7e950399b1c4222f5de05e06425b4c995e9', 'ADMIN'),
+        ('Fatma', 'Kaya', '33333333333', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'MUSTERI'),
+        ('Mehmet', 'Celik', '44444444444', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'MUSTERI'),
+        ('Zeynep', 'Arslan', '55555555555', '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4', 'MUSTERI')
+    ON CONFLICT (tc_kimlik_no) DO NOTHING;
+
+    INSERT INTO bankapp.hesaplar (musteri_id, hesap_no, bakiye, aktif_mi)
+    SELECT musteri_id, 'TRBANK-ADMIN-001', 0.00, TRUE
+    FROM bankapp.musteriler
+    WHERE tc_kimlik_no = '99999999999'
+    ON CONFLICT (hesap_no) DO NOTHING;
+
+    INSERT INTO bankapp.hesaplar (musteri_id, hesap_no, bakiye, aktif_mi)
+    SELECT musteri_id, 'TRBANK-AHMET-001', 100000.00, TRUE
+    FROM bankapp.musteriler
+    WHERE tc_kimlik_no = '11111111111'
+    ON CONFLICT (hesap_no) DO NOTHING;
+
+    INSERT INTO bankapp.hesaplar (musteri_id, hesap_no, bakiye, aktif_mi)
+    SELECT musteri_id, 'TRBANK-AYSE-001', 25000.00, TRUE
+    FROM bankapp.musteriler
+    WHERE tc_kimlik_no = '22222222222'
+    ON CONFLICT (hesap_no) DO NOTHING;
+
+    INSERT INTO bankapp.hesaplar (musteri_id, hesap_no, bakiye, aktif_mi)
+    SELECT musteri_id, 'TRBANK-ADMIN2-001', 0.00, TRUE
+    FROM bankapp.musteriler
+    WHERE tc_kimlik_no = '88888888888'
+    ON CONFLICT (hesap_no) DO NOTHING;
+
+    INSERT INTO bankapp.hesaplar (musteri_id, hesap_no, bakiye, aktif_mi)
+    SELECT musteri_id, 'TRBANK-FATMA-001', 50000.00, TRUE
+    FROM bankapp.musteriler
+    WHERE tc_kimlik_no = '33333333333'
+    ON CONFLICT (hesap_no) DO NOTHING;
+
+    INSERT INTO bankapp.hesaplar (musteri_id, hesap_no, bakiye, aktif_mi)
+    SELECT musteri_id, 'TRBANK-MEHMET-001', 75000.00, TRUE
+    FROM bankapp.musteriler
+    WHERE tc_kimlik_no = '44444444444'
+    ON CONFLICT (hesap_no) DO NOTHING;
+
+    INSERT INTO bankapp.hesaplar (musteri_id, hesap_no, bakiye, aktif_mi)
+    SELECT musteri_id, 'TRBANK-ZEYNEP-001', 30000.00, TRUE
+    FROM bankapp.musteriler
+    WHERE tc_kimlik_no = '55555555555'
+    ON CONFLICT (hesap_no) DO NOTHING;

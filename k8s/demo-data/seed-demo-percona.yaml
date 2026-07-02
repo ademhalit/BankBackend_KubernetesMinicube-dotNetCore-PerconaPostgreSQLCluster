@@ -1,0 +1,36 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed-demo-data
+  namespace: bank-app
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: seed-demo-data
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: docker.io/library/postgres:18
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: bank-db-percona-pguser-bankapp
+                  key: uri
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              psql "$DB_URI" -v ON_ERROR_STOP=1 -f /sql/demo-seed.sql
+          volumeMounts:
+            - name: sql
+              mountPath: /sql
+              readOnly: true
+      volumes:
+        - name: sql
+          configMap:
+            name: bank-demo-seed-sql

@@ -1,83 +1,27 @@
 # Kubernetes ve PostgreSQL Operator ile BankBackend
 
-BankBackend, ASP.NET Core ile yazılmış basit bir banka backend uygulamasıdır.
-Bu sürümde uygulama Docker image olarak paketlenir, Kubernetes üzerinde çalışır
-ve PostgreSQL tarafı bir PostgreSQL Operator ile yönetilir.
+Bu proje ASP.NET Core ile yazılmış BankBackend uygulamasını Kubernetes üzerinde
+çalıştırır. PostgreSQL tarafı bir operator tarafından yönetilir.
 
-## Özellikler
+Aynı backend image'ı iki farklı PostgreSQL operator yolu ile çalışabilir:
 
-Müşteriler sisteme giriş yapabilir, birden fazla banka hesabı açabilir,
-bakiyelerini ve hesap işlem geçmişlerini görüntüleyebilir. Kendi hesapları
-arasında veya başka müşterilerin hesaplarına para transferi yapabilirler.
-Transfer işlemleri backend tarafında atomik olarak yürütülür; bakiye güncelleme
-ve işlem kaydı birlikte başarılı olur veya birlikte geri alınır.
+- Percona Operator for PostgreSQL
+- CrunchyData Postgres Operator
 
-Veritabanı tarafında da iş mantığı vardır. 50.000 üzerindeki transferlerde
-PostgreSQL trigger'ı çalışır, ilgili veritabanı fonksiyonu çağrılır ve işlem
-`bankapp.risk_masasi` tablosuna şüpheli işlem olarak kaydedilir.
+Normal kurulumda bunlardan biri seçilir. Migration testinde iki PostgreSQL
+cluster aynı `bank-app` namespace'i içinde geçici olarak yan yana çalışabilir ve
+uygulama verisi iki yönlü taşınabilir.
 
-Yöneticiler sistemdeki tüm müşterileri ve hesapları görebilir, toplam para ve
-işlem sayılarını PostgreSQL stored function üzerinden görüntüleyebilir ve
-şüpheli işlem kayıtlarını inceleyebilir.
+## Uygulama Özellikleri
 
-Altyapı tarafında proje şunları içerir:
+Müşteriler giriş yapabilir, birden fazla hesap açabilir, bakiyelerini ve işlem
+geçmişlerini görebilir. Kendi hesapları arasında veya başka müşterilerin
+hesaplarına para transferi yapabilirler. Transfer backend tarafında atomik
+çalışır.
 
-- ASP.NET Core backend için Kubernetes Deployment ve Service
-- Operator ile yönetilen PostgreSQL cluster
-- PgBouncer bağlantı endpoint'i
-- pgBackRest repository storage
-- İlk kurulumda çalışan Percona `databaseInitSQL`
-- Declarative fallback init Job
-- Declarative örnek Seed 2 Job
-
-## PostgreSQL Operator Seçimi
-
-Projede iki alternatif PostgreSQL operator yolu bulunur:
-
-- Percona PostgreSQL Operator: `k8s/percona-postgres-cluster.yaml`
-- CrunchyData Postgres Operator: `k8s/crunchy/`
-
-Aynı kurulum için bu yollardan sadece biri seçilmelidir. Percona PostgreSQL
-Operator, Crunchy PostgreSQL operator mimarisine dayanan parçalar kullanır ve
-arka planda Crunchy `PostgresCluster` kaynakları oluşturabilir. Bu yüzden küçük
-bir Minikube cluster içinde iki operator'ü aynı anda kurmak bu proje için
-önerilmez.
-
-Varsayılan anlatım Percona yolu üzerindendir. CrunchyData alternatifi
-`k8s/crunchy/README.md` içinde açıklanır.
-
-## Kaynak Kod Neden Var?
-
-Kubernetes manifestleri hazır Docker Hub image'ını kullanır. Kaynak kod yine de
-repoda bulunur; böylece geliştiriciler uygulama mantığını inceleyebilir, yeni
-özellik ekleyebilir ve gerekirse kendi backend image'larını build edip
-yayınlayabilir.
-
-## Veritabanı Modeli
-
-Uygulama PostgreSQL içinde özel bir schema kullanır:
-
-```text
-bankapp
-```
-
-Uygulama tabloları `public` schema altında tutulmaz.
-
-Ana tablolar:
-
-- `bankapp.musteriler`
-- `bankapp.hesaplar`
-- `bankapp.islem_hareketleri`
-- `bankapp.risk_masasi`
-
-Veritabanı fonksiyonları:
-
-- `bankapp.sp_GenelIstatistik()`
-- `bankapp.fn_SupheliIslemKontrol()`
-
-Trigger:
-
-- `trg_SupheliIslem`
+50.000 üzeri transferlerde PostgreSQL trigger'ı çalışır ve işlem
+`bankapp.risk_masasi` tablosuna şüpheli işlem olarak kaydedilir. Yöneticiler
+tüm hesapları, toplam parayı ve şüpheli işlem kayıtlarını görebilir.
 
 ## Mimari
 
@@ -85,163 +29,259 @@ Trigger:
 Browser
   |
   v
-bankbackend Service
+bankbackend Service (NodePort)
   |
   v
 bankbackend Deployment
   |
   v
-bank-postgres-pgbouncer Service
+Operator tarafından üretilen pguser Secret
   |
   v
-Percona PostgreSQL Cluster
+PgBouncer Service
+  |
+  v
+PostgreSQL primary ve replica pod'ları
+  |
+  v
+PVC üzerindeki PostgreSQL diskleri
 ```
 
-Backend veritabanı şifresini source code içinde tutmaz. Connection string
-değerleri Percona Operator tarafından oluşturulan `bankapp-pguser` Secret
-içinden alınır.
+Backend veritabanı bağlantı bilgilerini operator'ın ürettiği Secret içinden
+okur. Kubernetes manifestlerinde açık connection string tutulmaz.
 
-## Kurulum
+## Veritabanı
 
-Önce Percona PostgreSQL Operator kurulmalıdır:
-
-```bash
-kubectl create namespace postgres-operator --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply --server-side -n postgres-operator -f https://raw.githubusercontent.com/percona/percona-postgresql-operator/v2.9.0/deploy/bundle.yaml
-```
-
-Operator pod'unu kontrol edin:
-
-```bash
-kubectl get pods -n postgres-operator
-```
-
-PostgreSQL cluster'ı kurun:
-
-```bash
-kubectl apply -f k8s/percona-postgres-cluster.yaml
-```
-
-Bu manifest içinde hem `bank-db-bootstrap-sql` ConfigMap'i hem de
-`bank-postgres` PerconaPGCluster tanımı bulunur. Percona Operator ilk cluster
-initialize edilirken şu alanı okur:
-
-```yaml
-databaseInitSQL:
-  name: bank-db-bootstrap-sql
-  key: init.sql
-```
-
-Bu SQL ilk kurulumda `bankdb` database'ine bağlanır; schema, tablolar,
-fonksiyonlar, trigger ve başlangıç seed verisini orada oluşturur.
-
-Cluster durumunu kontrol edin:
-
-```bash
-kubectl get perconapgcluster -n postgres-operator
-kubectl get pods -n postgres-operator
-```
-
-Backend'i deploy edin:
-
-```bash
-kubectl apply -f k8s/bankbackend.yaml
-```
-
-Minikube üzerinde uygulamayı açın:
-
-```bash
-minikube service bankbackend -n postgres-operator --url
-```
-
-Tarayıcıda verilen URL'nin `/index.html` sayfasını açın.
-
-Başlangıç kullanıcıları:
+Uygulama özel bir schema kullanır:
 
 ```text
-Admin:
-TC: 99999999999
-Şifre: 1111
-
-Müşteri:
-TC: 11111111111
-Şifre: 1234
+bankapp
 ```
 
-## Percona Init SQL Çalışmazsa
+Ana objeler:
 
-Cluster hazır olduğu halde `bankapp` tabloları oluşmadıysa safety-net Job
-kullanılabilir:
+- `bankapp.musteriler`
+- `bankapp.hesaplar`
+- `bankapp.islem_hareketleri`
+- `bankapp.risk_masasi`
+- `bankapp.sp_GenelIstatistik()`
+- `bankapp.fn_SupheliIslemKontrol()`
+- `trg_SupheliIslem`
+
+İlk açılış SQL'i schema, tablo, function, trigger ve grant oluşturur. Demo
+kullanıcılar ayrı olarak `k8s/demo-data/` ile yüklenir.
+
+## Klasör Yapısı
+
+```text
+k8s/
+  namespace.yaml
+  percona/
+    percona-postgres-cluster.yaml
+    bankbackend.yaml
+    jobs/db-init-job.yaml
+  crunchydata/
+    crunchy-postgres-cluster.yaml
+    bankbackend.yaml
+    jobs/db-init-job.yaml
+  demo-data/
+    seed-configmap.yaml
+    seed-demo-percona.yaml
+    seed-demo-crunchy.yaml
+  migrate/
+    percona-to-crunchy-job.yaml
+    crunchy-to-percona-job.yaml
+```
+
+Backend kaynak kodu repoda bulunur; projeyi fork eden kişiler uygulamayı
+inceleyebilir, özellik ekleyebilir ve kendi image'larını üretebilir.
+
+## Operator Seçimi
+
+İki yol da aynı proje davranışını sağlar:
+
+- PostgreSQL HA
+- PgBouncer bağlantı endpoint'i
+- pgBackRest repository storage
+- ilk açılışta `databaseInitSQL`
+- generated database user Secret
+- backend Deployment ve Service
+- opsiyonel demo seed Job
+- migration Job örnekleri
+
+Percona yolunda `PerconaPGCluster` kullanılır. CrunchyData yolunda native
+`PostgresCluster` kullanılır. Bu repo iki operator'den birinin daha hızlı veya
+daha güvenilir olduğunu iddia etmez; bunun için workload testi gerekir.
+
+## Gereksinimler
+
+- Docker Desktop veya çalışan bir Kubernetes container runtime
+- Minikube veya Kubernetes cluster
+- `kubectl`
+- En az bir PostgreSQL operator
+
+Migration testi için önerilen Minikube:
 
 ```bash
-kubectl apply -f k8s/db-init-job.yaml
-kubectl logs -n postgres-operator job/bank-db-init -f
+minikube start --cpus=4 --memory=8192
 ```
 
-Bu dosyanın içinde hem ConfigMap hem Job vardır. Ekstra gizli
-`kubectl create configmap` komutu gerekmez.
+## Operator Kurulumu
 
-Bu Job reset aracı değildir. Sonradan eklenen müşteri, hesap, transfer veya
-risk kayıtlarını silmez. Sadece base schema ve başlangıç seed verisini güvenli,
-idempotent şekilde uygular.
-
-## Seed 2
-
-Ek örnek kullanıcılar için:
+Uygulama namespace'i:
 
 ```bash
-kubectl apply -f k8s/db-seed-2-job.yaml
-kubectl logs -n postgres-operator job/bank-db-seed-2 -f
+kubectl apply -f k8s/namespace.yaml
 ```
 
-Bu manifest de kendi ConfigMap'ini içerir. İçindeki SQL özelleştirilerek başka
-seed senaryoları için kullanılabilir.
+Percona Operator 3.x:
 
-## Manual Migration
-
-Yeni bir schema değişikliği gerektiğinde SQL ve Job aynı YAML içinde tutulabilir.
-Örnek:
-
-```yaml
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: bank-db-migration-001
-  namespace: postgres-operator
-data:
-  migration.sql: |
-    ALTER TABLE bankapp.musteriler
-    ADD COLUMN IF NOT EXISTS email VARCHAR(120);
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: bank-db-migration-001
-  namespace: postgres-operator
-spec:
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: migration
-          image: docker.io/library/postgres:18
-          command:
-            - /bin/sh
-            - -ec
-            - psql -v ON_ERROR_STOP=1 -f /sql/migration.sql
-          volumeMounts:
-            - name: sql
-              mountPath: /sql
-              readOnly: true
-      volumes:
-        - name: sql
-          configMap:
-            name: bank-db-migration-001
+```bash
+kubectl create namespace pg-operator
+kubectl apply --server-side -n pg-operator \
+  -f https://raw.githubusercontent.com/percona/percona-postgresql-operator/v3.0.0/deploy/cw-bundle.yaml
 ```
 
-Gerçek migration dosyasında `bankapp-pguser` Secret değerleri de environment
-variable olarak eklenmelidir; örnek pattern için `k8s/db-init-job.yaml`
-incelenebilir.
+CrunchyData Postgres Operator:
+
+```bash
+git clone https://github.com/CrunchyData/postgres-operator
+cd postgres-operator
+kubectl apply -k config/namespace
+kubectl apply --server-side -k config/default
+```
+
+Normal kurulumda tek operator yeterlidir. Migration testinde iki operator de
+kurulu olmalıdır.
+
+## Temiz Kurulum: Percona
+
+```bash
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/percona/percona-postgres-cluster.yaml
+kubectl -n bank-app get perconapgcluster,pods,svc
+kubectl apply -f k8s/percona/bankbackend.yaml
+```
+
+Opsiyonel demo veri:
+
+```bash
+kubectl apply -f k8s/demo-data/seed-configmap.yaml
+kubectl apply -f k8s/demo-data/seed-demo-percona.yaml
+kubectl -n bank-app logs job/seed-demo-data -f
+```
+
+Seed ile gelen giriş bilgileri `k8s/demo-data/README.md` içinde listelenir.
+
+## Temiz Kurulum: CrunchyData
+
+```bash
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/crunchydata/crunchy-postgres-cluster.yaml
+kubectl -n bank-app get postgrescluster,pods,svc
+kubectl apply -f k8s/crunchydata/bankbackend.yaml
+```
+
+Opsiyonel demo veri:
+
+```bash
+kubectl apply -f k8s/demo-data/seed-configmap.yaml
+kubectl apply -f k8s/demo-data/seed-demo-crunchy.yaml
+kubectl -n bank-app logs job/seed-demo-data -f
+```
+
+Seed ile gelen giriş bilgileri `k8s/demo-data/README.md` içinde listelenir.
+
+## Demo Seed Giriş Bilgileri
+
+Seed SQL içinde parolalar hash olarak durur. Uygulamada giriş yapmak için düz
+parolalar şunlardır:
+
+```text
+99999999999 / 1111  Admin
+88888888888 / 2222  Admin2
+11111111111 / 1234  Ahmet Yilmaz
+22222222222 / 1234  Ayse Demir
+33333333333 / 1234  Fatma Kaya
+44444444444 / 1234  Mehmet Celik
+55555555555 / 1234  Zeynep Arslan
+```
+
+## Uygulamayı Açma
+
+```bash
+kubectl -n bank-app port-forward svc/bankbackend 18080:80
+```
+
+Sonra:
+
+```text
+http://127.0.0.1:18080
+```
+
+## Safety-Net Init Job
+
+Normal schema kurulum yolu `databaseInitSQL` alanıdır. Var olan bir cluster'a
+base schema'yı tekrar uygulamak gerekirse ilgili init Job kullanılabilir:
+
+```bash
+kubectl apply -f k8s/percona/jobs/db-init-job.yaml
+kubectl -n bank-app logs job/db-init-job -f
+```
+
+veya:
+
+```bash
+kubectl apply -f k8s/crunchydata/jobs/db-init-job.yaml
+kubectl -n bank-app logs job/db-init-job -f
+```
+
+Bu Job idempotent'tir ve demo veri eklemez.
+
+## Migration
+
+Migration Job'ları sadece `bankapp` schema'sını taşır. Operator'a ait PgBouncer
+ve audit gibi iç objeler taşınmaz.
+
+Migration öncesi:
+
+- iki operator kurulu olmalı
+- hedef PostgreSQL cluster çalışıyor olmalı
+- yazma gelmemesi için backend `replicas=0` yapılmalı
+- iki generated pguser Secret içinde `uri` key'i olmalı
+
+Percona'dan CrunchyData'ya:
+
+```bash
+kubectl apply -f k8s/crunchydata/crunchy-postgres-cluster.yaml
+kubectl -n bank-app scale deployment bankbackend --replicas=0
+kubectl apply -f k8s/migrate/percona-to-crunchy-job.yaml
+kubectl -n bank-app wait --for=condition=complete job/db-migrate-p2c --timeout=600s
+kubectl apply -f k8s/crunchydata/bankbackend.yaml
+```
+
+CrunchyData'dan Percona'ya:
+
+```bash
+kubectl apply -f k8s/percona/percona-postgres-cluster.yaml
+kubectl -n bank-app scale deployment bankbackend --replicas=0
+kubectl apply -f k8s/migrate/crunchy-to-percona-job.yaml
+kubectl -n bank-app wait --for=condition=complete job/db-migrate-c2p --timeout=600s
+kubectl apply -f k8s/percona/bankbackend.yaml
+```
+
+## Doğrulama
+
+```bash
+kubectl -n bank-app get all
+kubectl -n bank-app get secrets
+kubectl -n bank-app port-forward svc/bankbackend 18080:80
+curl http://127.0.0.1:18080/api/Musterilers/Istatistik
+```
+
+Sistemde aynı anda tek `bankbackend` Deployment bulunmalıdır. Operator yolu
+değiştirirken aynı Deployment farklı generated Secret okuyacak şekilde
+güncellenir.
 
 ## Lisans
 

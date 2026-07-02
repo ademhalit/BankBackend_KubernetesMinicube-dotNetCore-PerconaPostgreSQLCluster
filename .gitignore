@@ -3,6 +3,7 @@ AGENTS.md
 Agents.md
 AGENTS
 DECISIONS.md
+plan.md
 
 # Codex/local automation state
 .codex/
@@ -12,4 +13,3 @@ DECISIONS.md
 .DS_Store
 *.swp
 *.swo
-

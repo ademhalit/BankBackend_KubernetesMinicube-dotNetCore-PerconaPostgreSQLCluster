@@ -1,0 +1,34 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate-p2c
+  namespace: bank-app
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: db-migrate-p2c
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: docker.io/library/postgres:18
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: SOURCE_URI
+              valueFrom:
+                secretKeyRef:
+                  name: bank-db-percona-pguser-bankapp
+                  key: uri
+            - name: TARGET_URI
+              valueFrom:
+                secretKeyRef:
+                  name: bank-db-crunchy-pguser-bankapp
+                  key: uri
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              pg_dump "$SOURCE_URI" --schema=bankapp --no-owner --no-privileges -Fc \
+                | pg_restore -d "$TARGET_URI" --clean --if-exists --no-owner --no-privileges --exit-on-error
